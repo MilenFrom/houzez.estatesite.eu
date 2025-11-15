@@ -1,13 +1,50 @@
 <?php
 /**
  * Houzez Data Manager - Web API
- * Provides JSON responses for dashboard interface
+ *
+ * REST API endpoint for managing Houzez WordPress theme translations and custom fields.
+ * This file provides a JSON-based interface for the dashboard.html frontend.
+ *
+ * @package    HouzezDataManager
+ * @version    1.0.0
+ * @author     Houzez Data Manager Team
+ * @link       https://houzez.estatesite.eu
+ *
+ * @requires   WordPress 5.0+
+ * @requires   PHP 7.2+
+ * @requires   Houzez Theme
+ *
+ * Usage:
+ *   POST /hzd-api.php
+ *   Body: operation=translate|custom-fields|both
+ *
+ * Response Format:
+ *   {
+ *     "success": boolean,
+ *     "message": string,
+ *     "logs": array,
+ *     "translationsCount": integer,
+ *     "fieldsCount": integer
+ *   }
+ *
+ * Operations:
+ *   - translate: Updates Bulgarian translation strings in houzez_options
+ *   - custom-fields: Creates/updates 9 Bulgarian real estate custom fields
+ *   - both: Runs both operations sequentially
+ *
+ * Security Note:
+ *   This file has NO authentication by default. Add .htaccess protection
+ *   or WordPress authentication before deploying to production.
  */
 
 // Set headers for JSON response
 header('Content-Type: application/json');
+header('X-Content-Type-Options: nosniff'); // Security: Prevent MIME sniffing
 
-// Error handling
+/**
+ * Global error handler
+ * Converts PHP errors to exceptions for better error handling
+ */
 set_error_handler(function($errno, $errstr, $errfile, $errline) {
     throw new ErrorException($errstr, 0, $errno, $errfile, $errline);
 });
@@ -23,7 +60,18 @@ try {
     exit;
 }
 
-// Response array
+/**
+ * Global response array
+ * Stores operation results, logs, and counts for JSON output
+ *
+ * @var array {
+ *     @type bool   $success            Operation success status
+ *     @type string $message            Human-readable result message
+ *     @type array  $logs               Detailed operation logs (array of strings)
+ *     @type int    $translationsCount  Number of translation strings processed
+ *     @type int    $fieldsCount        Number of custom fields processed
+ * }
+ */
 $response = [
     'success' => false,
     'message' => '',
@@ -33,7 +81,23 @@ $response = [
 ];
 
 /**
- * Function to fetch JSON data from a URL
+ * Fetches and parses JSON data from a remote URL
+ *
+ * Downloads JSON data from a specified URL, validates the format,
+ * and returns the parsed array. Logs each step to the global response.
+ *
+ * @since  1.0.0
+ * @global array $response Updates global response logs
+ *
+ * @param  string $url The URL to fetch JSON data from
+ *
+ * @return array       The decoded JSON data as associative array
+ *
+ * @throws Exception   If URL fetch fails or JSON is invalid
+ *
+ * @example
+ *   $data = fetch_json_data('https://example.com/data.json');
+ *   // Returns: ['key' => 'value', ...]
  */
 function fetch_json_data($url) {
     global $response;
@@ -67,7 +131,19 @@ function fetch_json_data($url) {
 }
 
 /**
- * Function to get the Houzez theme options from the database
+ * Retrieves Houzez theme options from WordPress database
+ *
+ * Wrapper around WordPress get_option() that adds logging
+ * for the 'houzez_options' setting.
+ *
+ * @since  1.0.0
+ * @global array $response Updates global response logs
+ *
+ * @return mixed The houzez_options value (typically an array), or false if not found
+ *
+ * @example
+ *   $options = get_houzez_options();
+ *   // Returns: ['cl_featured_label' => 'Топ', ...]
  */
 function get_houzez_options() {
     global $response;
@@ -76,7 +152,21 @@ function get_houzez_options() {
 }
 
 /**
- * Function to update the Houzez theme options in the database
+ * Updates Houzez theme options in WordPress database
+ *
+ * Wrapper around WordPress update_option() that adds logging
+ * for the 'houzez_options' setting.
+ *
+ * @since  1.0.0
+ * @global array $response Updates global response logs
+ *
+ * @param  array $options  The complete options array to save
+ *
+ * @return bool            True on success, false on failure
+ *
+ * @example
+ *   $updated = update_houzez_options($new_options);
+ *   // Returns: true if successful
  */
 function update_houzez_options($options) {
     global $response;
@@ -85,7 +175,35 @@ function update_houzez_options($options) {
 }
 
 /**
- * Function to merge translations with Houzez options and save to database
+ * Updates Bulgarian translation strings in Houzez theme options
+ *
+ * Main translation operation that:
+ * 1. Fetches translations from remote JSON source
+ * 2. Retrieves existing Houzez options from database
+ * 3. Merges new translations with existing options
+ * 4. Saves updated options back to database
+ * 5. Updates global response with results
+ *
+ * Source: https://houzez.estatesite.eu/translations.json
+ * Updates: wp_options table, option_name='houzez_options'
+ * Count: ~416 translation strings
+ *
+ * @since  1.0.0
+ * @global array $response Updates success, message, logs, and translationsCount
+ *
+ * @return void Modifies global $response array
+ *
+ * @throws Exception If fetch fails, JSON invalid, or database update fails
+ *
+ * @example
+ *   translate_options();
+ *   // Global $response will contain:
+ *   // [
+ *   //   'success' => true,
+ *   //   'message' => 'Translations have been applied successfully (416 items)',
+ *   //   'translationsCount' => 416,
+ *   //   ...
+ *   // ]
  */
 function translate_options() {
     global $response;
@@ -135,7 +253,46 @@ function translate_options() {
 }
 
 /**
- * Function to handle custom fields
+ * Creates and updates Bulgarian custom real estate fields
+ *
+ * Main custom fields operation that:
+ * 1. Fetches field definitions from remote JSON source
+ * 2. Loops through each field configuration
+ * 3. Creates/updates individual WordPress options for each field
+ * 4. Logs results for each field update
+ * 5. Updates global response with results
+ *
+ * Source: https://houzez.estatesite.eu/custom_fields.json
+ * Creates: Individual wp_options entries (houzez_custom_field_{field_name})
+ * Count: 9 custom fields
+ *
+ * Fields created:
+ * - floor: Floor number (1-15)
+ * - floor_max: Total building floors (1-15)
+ * - furnishing: Furnished/Semi-furnished/Unfurnished
+ * - build_type: Construction type (Brick/Panel/EPK/etc.)
+ * - pricePerM: Price per square meter
+ * - heating_type: Heating system type
+ * - new_construction: New construction yes/no
+ * - balconyCount: Number of balconies
+ * - toiletCount: Number of toilets/bathrooms
+ *
+ * @since  1.0.0
+ * @global array $response Updates success, message, logs, and fieldsCount
+ *
+ * @return void Modifies global $response array
+ *
+ * @throws Exception If fetch fails, JSON invalid, or data format incorrect
+ *
+ * @example
+ *   handle_custom_fields();
+ *   // Global $response will contain:
+ *   // [
+ *   //   'success' => true,
+ *   //   'message' => 'Custom fields have been updated successfully (9/9 updated)',
+ *   //   'fieldsCount' => 9,
+ *   //   ...
+ *   // ]
  */
 function handle_custom_fields() {
     global $response;
@@ -177,7 +334,37 @@ function handle_custom_fields() {
 }
 
 /**
- * Function to run both operations
+ * Executes both translation and custom fields operations sequentially
+ *
+ * Combined operation that:
+ * 1. Runs translation update
+ * 2. Stores first operation results
+ * 3. Runs custom fields update
+ * 4. Combines results from both operations
+ * 5. Sets overall success status based on both outcomes
+ *
+ * Success scenarios:
+ * - Both succeed: success=true, message shows both counts
+ * - One succeeds: success=true, message shows which succeeded
+ * - Both fail: success=false, message directs to logs
+ *
+ * This is the recommended operation for initial setup or complete synchronization.
+ *
+ * @since  1.0.0
+ * @global array $response Updates success, message, logs, translationsCount, and fieldsCount
+ *
+ * @return void Modifies global $response array
+ *
+ * @example
+ *   run_both_operations();
+ *   // Global $response will contain combined results:
+ *   // [
+ *   //   'success' => true,
+ *   //   'message' => 'Both operations completed successfully. Translations: 416, Fields: 9',
+ *   //   'translationsCount' => 416,
+ *   //   'fieldsCount' => 9,
+ *   //   ...
+ *   // ]
  */
 function run_both_operations() {
     global $response;
@@ -215,37 +402,68 @@ function run_both_operations() {
     $response['logs'][] = "=== All Operations Complete ===";
 }
 
-// Main execution
+/**
+ * Main execution block
+ *
+ * Entry point for all API requests. Validates request method,
+ * extracts operation parameter, routes to appropriate function,
+ * and outputs JSON response.
+ *
+ * Request validation:
+ * - Only POST requests accepted
+ * - Operation parameter required
+ * - Valid operations: translate, custom-fields, both
+ *
+ * Flow:
+ * 1. Check request method (must be POST)
+ * 2. Extract operation parameter from POST data
+ * 3. Route to appropriate operation function
+ * 4. Catch any exceptions and update response
+ * 5. Output JSON response with pretty printing
+ *
+ * Error handling:
+ * All exceptions are caught and converted to error responses
+ * with success=false and error message populated.
+ */
 try {
+    // Validate request method
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         throw new Exception('Only POST requests are allowed');
     }
 
+    // Extract and validate operation parameter
     $operation = isset($_POST['operation']) ? $_POST['operation'] : '';
 
+    // Route to appropriate operation handler
     switch ($operation) {
         case 'translate':
+            // Update translations only
             translate_options();
             break;
 
         case 'custom-fields':
+            // Update custom fields only
             handle_custom_fields();
             break;
 
         case 'both':
+            // Run both operations sequentially
             run_both_operations();
             break;
 
         default:
+            // Invalid operation specified
             throw new Exception('Invalid operation. Use: translate, custom-fields, or both');
     }
 
 } catch (Exception $e) {
+    // Handle any critical errors
     $response['success'] = false;
     $response['message'] = $e->getMessage();
     $response['logs'][] = "✗ Critical Error: " . $e->getMessage();
 }
 
-// Output JSON response
+// Output JSON response with pretty printing for readability
 echo json_encode($response, JSON_PRETTY_PRINT);
 ?>
+
